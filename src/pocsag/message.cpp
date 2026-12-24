@@ -265,6 +265,23 @@ JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
     return best;
 }
 
+bool is_textless_frame(const std::vector<uint8_t>& bits) {
+    static const uint8_t kTextStart[] = {0x1C, 0x81, 0x41, 0x1D, 0x1E};
+    static const uint8_t kTextEnd = 0x09;
+    for (size_t first_bit : {size_t(0), size_t(4)}) {
+        const std::vector<uint8_t> data = bits_to_bytes(bits, first_bit);
+        for (const std::vector<uint8_t>& view :
+             {data, swap_pairs(data, 0), swap_pairs(data, 1)}) {
+            const auto at = std::search(view.begin(), view.end(),
+                                        std::begin(kTextStart), std::end(kTextStart));
+            if (at != view.end() && view.end() - at > 5 && at[5] == kTextEnd) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 JapaneseRun find_japanese_run_in_bits(const std::vector<uint8_t>& bits,
                                       KanjiByteOrder order) {
     // Headers do not all end on a byte boundary: the Hita announcement starts
@@ -367,6 +384,17 @@ DecodedText decode_message(const std::vector<uint8_t>& bits,
             }
             return d;
         }
+    }
+
+    // The frame of an announcement with nothing in it to read out: a command
+    // to the receivers, not a message. Without this it falls through to the
+    // numeric table and comes out as a digit string.
+    if (is_textless_frame(bits)) {
+        DecodedText d;
+        d.format = Format::Binary;
+        d.chars = static_cast<int>(bits.size() / 4);
+        d.no_text = true;
+        return d;
     }
 
     if (want == Format::Kanji) return decode_kanji(bits, order);

@@ -43,6 +43,8 @@ struct DecodedText {
     // Bytes of binary prefix skipped to reach the text, when the payload was
     // not text from its first byte. 0 for an ordinary message.
     int header_bytes = 0;
+    // An announcement frame whose text field is empty; format is then Binary.
+    bool no_text = false;
 };
 
 // A run of real Japanese found inside a payload.
@@ -71,6 +73,14 @@ JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
 // `offset` is then in whole bytes, rounded down.
 JapaneseRun find_japanese_run_in_bits(const std::vector<uint8_t>& bits,
                                       KanjiByteOrder order = KanjiByteOrder::Auto);
+
+// True for the frame of an announcement with nothing in it to read out: the
+// bytes that precede the text of every announcement received off air (0x1C,
+// "、" in Shift-JIS, 0x1D, 0x1E) followed at once by the tab that normally
+// follows the text. Frames of this kind were received at 12:00:04 and
+// 12:00:06 on the day a noon chime was expected, and in a burst two minutes
+// before. Searched at every alignment the run search uses.
+bool is_textless_frame(const std::vector<uint8_t>& bits);
 
 // A run must clear both to be believed. Measured against 76 off-air messages,
 // the two that genuinely carried an announcement scored 37 letters at density

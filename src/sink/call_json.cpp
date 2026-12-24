@@ -161,6 +161,7 @@ std::string format_text_line(const pocsag::DecodedCall& c, long long rx_time_ms)
         char n[48];
         std::snprintf(n, sizeof(n), "%zu bytes of data (see raw_hex)",
                       c.raw_bytes.size());
+        if (!c.interpretation.empty()) line += c.interpretation + "  | ";
         return line + n;
     }
     if (!c.interpretation.empty()) {

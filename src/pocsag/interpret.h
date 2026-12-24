@@ -33,6 +33,10 @@
 
 namespace std42::pocsag {
 
+// The reading of an announcement frame whose text field is empty. What the
+// receivers do with one is not known; a chime is a guess.
+inline constexpr const char* kNoTextReading = "Control message, no text";
+
 // Returns a human-readable reading, or an empty string when the payload does
 // not match a layout this knows about.
 std::string interpret_numeric(const std::string& text);

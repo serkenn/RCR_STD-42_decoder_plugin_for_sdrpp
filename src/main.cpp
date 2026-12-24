@@ -530,8 +530,14 @@ private:
             std42::ui::jp_font::Scoped jp;
             for (const auto& r : snapshot) {
                 if (r.format == "Binary") {
-                    ImGui::TextWrapped("[%u] (%d bytes of data)",
-                                       static_cast<unsigned>(r.address), r.payload_bytes);
+                    if (r.interpretation.empty()) {
+                        ImGui::TextWrapped("[%u] (%d bytes of data)",
+                                           static_cast<unsigned>(r.address), r.payload_bytes);
+                    } else {
+                        ImGui::TextWrapped("[%u] %s (%d bytes)",
+                                           static_cast<unsigned>(r.address),
+                                           r.interpretation.c_str(), r.payload_bytes);
+                    }
                     continue;
                 }
                 ImGui::TextWrapped("[%u] %s", static_cast<unsigned>(r.address),

@@ -520,6 +520,23 @@ void test_half_byte_announcement() {
           "Half-byte offset: phrase breaks skipped\n         got: " + d.text);
 }
 
+// The frame of an announcement with no text in it, received off air at
+// 12:00:04. It used to come out of the numeric table as
+// "00843020*0304U8200000*10000 1001418]1-12390032301030090".
+void test_textless_frame() {
+    const pocsag::DecodedText d = pocsag::decode_message(
+        hex_to_bits("004803020a03b4280000a00100c0011014e8d12193002303010390"),
+        pocsag::Format::Auto, pocsag::KanjiByteOrder::Auto);
+    check(d.format == pocsag::Format::Binary && d.no_text && d.text.empty(),
+          "Text-less frame: not read as digits");
+    // The same frame with text in it is still an announcement.
+    check(!pocsag::is_textless_frame(hex_to_bits(
+              "050e20d01080207822182bf82b788ed18c6609dd38d7d80a396bc90f592c782b2814"
+              "988021230303230821d82be82b288ac1ede818cba85f7919092f38d7182c482c282"
+              "ac82d782b28149880010000")),
+          "Text-less frame: one with text is not taken for it");
+}
+
 // A payload with no readable content: random bytes. The numeric table maps
 // all sixteen of its codes, so this kind of payload used to be reported as a
 // "message" of digits and brackets.
@@ -574,6 +591,7 @@ int main() {
     test_real_announcement();
     test_real_multiline_announcement();
     test_half_byte_announcement();
+    test_textless_frame();
     test_binary_payload_not_reported_as_text();
 
     std::printf("\nEnd-to-end over synthetic RF\n");

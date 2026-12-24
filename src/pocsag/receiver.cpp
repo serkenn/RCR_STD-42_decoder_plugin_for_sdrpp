@@ -121,6 +121,8 @@ void Receiver::on_raw_message(const RawMessage& m, size_t chain_index) {
     call.header_bytes = d.header_bytes;
     if (call.format == Format::Numeric) {
         call.interpretation = interpret_numeric(call.text);
+    } else if (d.no_text) {
+        call.interpretation = kNoTextReading;
     }
 
     calls_.fetch_add(1, std::memory_order_relaxed);
