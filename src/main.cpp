@@ -112,6 +112,7 @@ struct CallRecord {
     std::string text;
     std::string interpretation;
     int payload_bytes = 0;
+    std::string hex;              // the payload, when it is not text
     int corrected_bits = 0;
     int bad_codewords = 0;
 };
@@ -259,6 +260,9 @@ private:
         r.text = c.text;
         r.interpretation = c.interpretation;
         r.payload_bytes = static_cast<int>(c.raw_bytes.size());
+        if (c.format == std42::pocsag::Format::Binary) {
+            r.hex = std42::sink::hex_dump(c.raw_bytes);
+        }
         r.corrected_bits = c.corrected_bits;
         r.bad_codewords = c.bad_codewords;
 
@@ -501,6 +505,10 @@ private:
         if (latest.format == "Binary") {
             ImGui::TextDisabled("%d bytes of data, not a text message",
                                 latest.payload_bytes);
+            if (ImGui::TreeNode(("Hex##hex_" + name_).c_str())) {
+                ImGui::TextUnformatted(latest.hex.c_str());
+                ImGui::TreePop();
+            }
         }
         if (!latest.interpretation.empty()) {
             ImGui::TextColored(ImVec4(0.44f, 0.78f, 0.53f, 1.0f), "%s",
@@ -521,6 +529,11 @@ private:
             }
             std42::ui::jp_font::Scoped jp;
             for (const auto& r : snapshot) {
+                if (r.format == "Binary") {
+                    ImGui::TextWrapped("[%u] (%d bytes of data)",
+                                       static_cast<unsigned>(r.address), r.payload_bytes);
+                    continue;
+                }
                 ImGui::TextWrapped("[%u] %s", static_cast<unsigned>(r.address),
                                    r.interpretation.empty() ? r.text.c_str()
                                                             : r.interpretation.c_str());

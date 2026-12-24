@@ -483,17 +483,51 @@ void test_real_multiline_announcement() {
           "Multi-line announcement: final line reached");
 }
 
-// A payload with no readable content, recorded from the same address as the
-// announcements. The numeric table maps all sixteen of its codes, so this used
-// to be reported as a 225-character "message" of digits and brackets. It is
-// 112 bytes of structured data — four repeating 22-byte records — and no
-// arrangement of byte order, bit shift or offset yields Japanese.
-void test_binary_payload_not_reported_as_text() {
-    static const char* kHex =
+std::vector<uint8_t> hex_to_bits(const char* hex) {
+    std::vector<uint8_t> bits;
+    for (const char* p = hex; p[0] && p[1]; p += 2) {
+        const unsigned long b = std::stoul(std::string(p, 2), nullptr, 16);
+        for (int k = 0; k < 8; ++k) bits.push_back((b >> k) & 1u);
+    }
+    return bits;
+}
+
+// Text that starts 4 bits into a byte, with 0x18 between phrases and 0x10
+// after the numeric field. The first payload was recorded off air from the
+// same address as the announcements above and used to be reported as Binary,
+// the half-byte offset having been missed; the second is synthetic.
+void test_half_byte_announcement() {
+    pocsag::DecodedText d = pocsag::decode_message(hex_to_bits(
         "40c00b020801182c0010130303c3011114e8d1513688357836a85f79192993002303"
         "01132ba82ed82c583688357836a85f7919592c782b2814182ba82ed82c5836883578"
         "36a85f7919592c782b2814182ba82e582c583688357836a85f7919092f98f4d82e88"
-        "2ec82d782b2814089000";
+        "2ec82d782b2814089000"),
+        pocsag::Format::Auto, pocsag::KanjiByteOrder::Auto);
+    check(d.format == pocsag::Format::Kanji &&
+              d.byte_order == pocsag::KanjiByteOrder::Swapped,
+          "Half-byte offset, off air: read as swapped Kanji");
+    check(d.text == "テスト放送 2200これはテスト放送です。これはテスト放送です。"
+                    "これでテスト放送を終わります。",
+          "Half-byte offset, off air: text matches\n         got: " + d.text);
+
+    d = pocsag::decode_message(hex_to_bits(
+        "050e20d01080207822182bf82b788ed18c6609dd38d7d80a396bc90f592c782b2814"
+        "988021230303230821d82be82b288ac1ede818cba85f7919092f38d7182c482c282"
+        "ac82d782b28149880010000"),
+        pocsag::Format::Auto, pocsag::KanjiByteOrder::Auto);
+    check(d.format == pocsag::Format::Kanji &&
+              d.text == "こちらは防災行政無線です。 2200ただいま試験放送を行っています。",
+          "Half-byte offset: phrase breaks skipped\n         got: " + d.text);
+}
+
+// A payload with no readable content: random bytes. The numeric table maps
+// all sixteen of its codes, so this kind of payload used to be reported as a
+// "message" of digits and brackets.
+void test_binary_payload_not_reported_as_text() {
+    static const char* kHex =
+        "58d33b473ab783c0fd1c82f372fdf8d431aceb6beddd9440d0b8bcd58dcef7146507"
+        "6678864df604c80dc0bffe5d178a617b550d85f5f9ff5b02b1f343009759a79f6639"
+        "f7d76fa638f990119fe3fec753ab10f5a364d9a6705b4e0a6d6d15c1f107";
 
     std::vector<uint8_t> bytes;
     for (const char* p = kHex; p[0] && p[1]; p += 2) {
@@ -539,6 +573,7 @@ int main() {
     test_interpret_numeric();
     test_real_announcement();
     test_real_multiline_announcement();
+    test_half_byte_announcement();
     test_binary_payload_not_reported_as_text();
 
     std::printf("\nEnd-to-end over synthetic RF\n");

@@ -62,8 +62,15 @@ struct JapaneseRun {
 
 // Best run over both byte orders and every 2-byte-aligned offset. `order`
 // restricts the search when it is not Auto.
+// `off_grid` holds every candidate to the kOffGridRun* bar.
 JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
-                              KanjiByteOrder order = KanjiByteOrder::Auto);
+                              KanjiByteOrder order = KanjiByteOrder::Auto,
+                              bool off_grid = false);
+
+// The same over the message bits, also trying the text 4 bits into a byte.
+// `offset` is then in whole bytes, rounded down.
+JapaneseRun find_japanese_run_in_bits(const std::vector<uint8_t>& bits,
+                                      KanjiByteOrder order = KanjiByteOrder::Auto);
 
 // A run must clear both to be believed. Measured against 76 off-air messages,
 // the two that genuinely carried an announcement scored 37 letters at density
@@ -71,6 +78,13 @@ JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
 // 0.71 — so these sit in a wide gap rather than on a boundary.
 inline constexpr int kJapaneseRunMinLetters = 12;
 inline constexpr double kJapaneseRunMinDensity = 0.5;
+
+// The bar for a run found off the byte grid, or off the usual word grid.
+// Tripling the alignments searched triples the coincidences, and those run 15
+// to 25 characters at a density near 0.5; announcements run to hundreds at
+// nearly 1.
+inline constexpr int kOffGridRunMinLetters = 16;
+inline constexpr double kOffGridRunMinDensity = 0.75;
 
 // Ten of the sixteen numeric codes are digits; the rest are 予備 (reserved), U,
 // space, hyphen and the two brackets (図3.6-1). Genuine numeric traffic uses
@@ -107,7 +121,9 @@ DecodedText decode_message(const std::vector<uint8_t>& bits,
                            KanjiByteOrder order);
 
 // Packs `bits` into bytes, each character field LSB first (§3.6.2/§3.6.3).
-// Trailing bits that do not fill a byte are discarded.
-std::vector<uint8_t> bits_to_bytes(const std::vector<uint8_t>& bits);
+// Packing starts at `first_bit`; trailing bits that do not fill a byte are
+// discarded.
+std::vector<uint8_t> bits_to_bytes(const std::vector<uint8_t>& bits,
+                                   size_t first_bit = 0);
 
 } // namespace std42::pocsag

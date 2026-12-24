@@ -55,11 +55,13 @@ uint32_t reverse_bits(uint32_t v, int width) {
     return r;
 }
 
-std::vector<uint8_t> bits_to_bytes(const std::vector<uint8_t>& bits) {
+std::vector<uint8_t> bits_to_bytes(const std::vector<uint8_t>& bits,
+                                   size_t first_bit) {
     std::vector<uint8_t> out;
-    out.reserve(bits.size() / 8);
-    const size_t n = bits.size() & ~size_t(7);
-    for (size_t i = 0; i < n; i += 8) {
+    if (first_bit >= bits.size()) return out;
+    out.reserve((bits.size() - first_bit) / 8);
+    const size_t end = first_bit + ((bits.size() - first_bit) & ~size_t(7));
+    for (size_t i = first_bit; i < end; i += 8) {
         uint8_t b = 0;
         // The character's LSB is transmitted first.
         for (int k = 0; k < 8; ++k) {
@@ -72,8 +74,8 @@ std::vector<uint8_t> bits_to_bytes(const std::vector<uint8_t>& bits) {
 
 namespace {
 
-std::vector<uint8_t> swap_pairs(std::vector<uint8_t> v) {
-    for (size_t i = 0; i + 1 < v.size(); i += 2) {
+std::vector<uint8_t> swap_pairs(std::vector<uint8_t> v, size_t first = 0) {
+    for (size_t i = first; i + 1 < v.size(); i += 2) {
         const uint8_t t = v[i];
         v[i] = v[i + 1];
         v[i + 1] = t;
@@ -133,6 +135,14 @@ bool is_japanese_letter(uint32_t cp) {
 // one as the end of the text threw away everything after the opening sentence.
 // NUL ends the text — that is what pads the payload out to the codeword
 // boundary.
+//
+// A Hita announcement received off air puts 0x18 between every phrase and
+// 0x10 after a numeric field. They are not text, but they do not end it
+// either, so they are skipped. Only these two are let through: skipping every
+// C0 code had random bytes reading as announcements.
+constexpr uint8_t kPhraseBreak = 0x18;
+constexpr uint8_t kFieldBreak = 0x10;
+
 void decode_run(const std::vector<uint8_t>& b, size_t start,
                 std::string& out, int& letters, int& other) {
     out.clear();
@@ -149,6 +159,8 @@ void decode_run(const std::vector<uint8_t>& b, size_t start,
             ++i;
             continue;
         }
+        // Not counted against the density: a pause is not mojibake.
+        if (c == kPhraseBreak || c == kFieldBreak) { ++i; continue; }
         if (c == 0x09) { out.push_back(' '); ++other; ++i; continue; }
         if (c >= 0x20 && c < 0x7F) {
             out.push_back(static_cast<char>(c));
@@ -185,7 +197,7 @@ int utf8_length(const std::string& s) {
 } // namespace
 
 JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
-                              KanjiByteOrder order) {
+                              KanjiByteOrder order, bool off_grid) {
     JapaneseRun best;
     if (bytes.size() < 4) return best;
 
@@ -194,7 +206,7 @@ JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
     const size_t limit = std::min<size_t>(bytes.size(), 320);
 
     double best_score = 0.0;
-    auto consider = [&](const std::vector<uint8_t>& data, KanjiByteOrder o) {
+    auto consider = [&](const std::vector<uint8_t>& data, KanjiByteOrder o, bool strict) {
         std::string text;
         int letters = 0, other = 0;
         // Every offset, not every other one. Shift-JIS is two-byte aligned
@@ -203,12 +215,16 @@ JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
         // bytes long. Scanning only even offsets landed one byte late and ate
         // the first character of the announcement.
         for (size_t off = 0; off < limit; ++off) {
+            // A break is free, so it must not count as where the text starts.
+            if (data[off] == kPhraseBreak || data[off] == kFieldBreak) continue;
             decode_run(data, off, text, letters, other);
             if (text.empty() || letters <= 0) continue;
             const int chars = utf8_length(text);
             if (chars <= 0) continue;
             const double density =
                 static_cast<double>(letters) / (letters + other);
+            if (strict && (letters < kOffGridRunMinLetters ||
+                           density < kOffGridRunMinDensity)) continue;
             // Weighting length by density is what keeps the start from
             // creeping backwards into the header: reading a few more bytes of
             // binary as obscure kanji raises the letter count, but it costs
@@ -236,11 +252,28 @@ JapaneseRun find_japanese_run(const std::vector<uint8_t>& bytes,
         if (lead) t.erase(0, lead);
     };
 
-    if (order != KanjiByteOrder::Swapped) consider(bytes, KanjiByteOrder::Normal);
+    if (order != KanjiByteOrder::Swapped) {
+        consider(bytes, KanjiByteOrder::Normal, off_grid);
+    }
     if (order != KanjiByteOrder::Normal) {
-        consider(swap_pairs(bytes), KanjiByteOrder::Swapped);
+        // The 16-bit words are a fixed grid over the payload, and the header
+        // may leave it on either phase.
+        consider(swap_pairs(bytes, 0), KanjiByteOrder::Swapped, off_grid);
+        consider(swap_pairs(bytes, 1), KanjiByteOrder::Swapped, true);
     }
     trim(best.text);
+    return best;
+}
+
+JapaneseRun find_japanese_run_in_bits(const std::vector<uint8_t>& bits,
+                                      KanjiByteOrder order) {
+    // Headers do not all end on a byte boundary: the Hita announcement starts
+    // 4 bits into a byte. Whole bytes first, so a tie keeps the plain reading.
+    JapaneseRun best = find_japanese_run(bits_to_bytes(bits), order);
+    const JapaneseRun shifted = find_japanese_run(bits_to_bytes(bits, 4), order, true);
+    if (shifted.letters * shifted.density > best.letters * best.density) {
+        best = shifted;
+    }
     return best;
 }
 
@@ -320,8 +353,7 @@ DecodedText decode_message(const std::vector<uint8_t>& bits,
     // binary header, which turns the whole reading to mojibake and leaves the
     // announcement itself half-visible at best.
     {
-        const std::vector<uint8_t> bytes = bits_to_bytes(bits);
-        const JapaneseRun run = find_japanese_run(bytes, order);
+        const JapaneseRun run = find_japanese_run_in_bits(bits, order);
         if (run.letters >= kJapaneseRunMinLetters &&
             run.density >= kJapaneseRunMinDensity) {
             DecodedText d;

@@ -128,6 +128,22 @@ std::string serialize_call(const pocsag::DecodedCall& c, long long rx_time_ms) {
     return out;
 }
 
+std::string hex_dump(const std::vector<uint8_t>& bytes) {
+    std::string out;
+    out.reserve(bytes.size() * 3 + bytes.size() / 16 * 8 + 8);
+    char buf[8];
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        if (i % 16 == 0) {
+            if (i > 0) out.push_back('\n');
+            std::snprintf(buf, sizeof(buf), "%04zx ", i);
+            out += buf;
+        }
+        std::snprintf(buf, sizeof(buf), " %02x", static_cast<unsigned>(bytes[i]));
+        out += buf;
+    }
+    return out;
+}
+
 std::string format_text_line(const pocsag::DecodedCall& c, long long rx_time_ms) {
     char head[160];
     std::snprintf(head, sizeof(head),
