@@ -33,7 +33,7 @@ jobs:
   # sdrpp_core resolves at load time — so one artefact serves both Macs.
   macos:
     needs: test
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
